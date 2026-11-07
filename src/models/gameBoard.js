@@ -65,6 +65,20 @@ export function isValidLMove(board, selected, player) {
     return selected.some(square => board[square] !== PLAYER_PIECES[player]);
 }
 
+// whether the player has any l-move available. coin moves are optional, so only the L matters.
+// tries every set of 4 squares the player could select (at most 210) and checks it with isValidLMove
+export function legalMovePossible(board, player) {
+    const candidates = SQUARES.filter(square => canSelect(board, square, "l-move", player));
+    const pick = (start, chosen) => {
+        if (chosen.length === 4) return isValidLMove(board, chosen, player);
+        for (let i = start; i < candidates.length; i++) {
+            if (pick(i + 1, [...chosen, candidates[i]])) return true;
+        }
+        return false;
+    };
+    return pick(0, []);
+}
+
 // exactly one coin and one empty square
 export function isValidCoinMove(board, selected) {
     if (selected.length !== 2) return false;

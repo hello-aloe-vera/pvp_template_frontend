@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom"
 import { useState, useEffect, useRef } from 'react'
 import cookieParser from '../cookieParser'
-import { GameBoard, INITIAL_BOARD, PLAYER_COLOURS, canSelect, toggleSelection, isValidLMove, isValidCoinMove, lMoveChanges, coinMoveChanges } from '../models/gameBoard'
+import { GameBoard, INITIAL_BOARD, PLAYER_COLOURS, canSelect, toggleSelection, isValidLMove, isValidCoinMove, lMoveChanges, coinMoveChanges, legalMovePossible } from '../models/gameBoard'
 
 export function PlayerMatch() {
     const connection = useRef(null);                    // socket
@@ -32,6 +32,7 @@ export function PlayerMatch() {
     const [myPlayer, setMyPlayer] = useState("spectator");
     const isMyTurn = gameState.started && gameState.player_turn === myPlayer;
     const isSpectator = myPlayer === "spectator";
+    const otherPlayer = (gameState.player_turn === "player_1") ? "player_2" : "player_1";
 
     // ---------------------------------------------------------------------------------------------------------------------
     //                                                    HOOKS
@@ -48,6 +49,15 @@ export function PlayerMatch() {
     useEffect(() => {
         setSelectedSquares([]);
     }, [gameState.player_turn, gameState.phase]);
+
+    // when a turn begins, the player whose turn it is checks whether they can move at all.
+    // if not, the game is over and they lose. boardState is left out of the deps on purpose:
+    // the check should only run when a turn begins, not on every square change during the turn
+    useEffect(() => {
+        if (isMyTurn && gameState.phase === "l-move" && !legalMovePossible(boardState, gameState.player_turn)) {
+            sendPhaseChange("game-end");
+        }
+    }, [gameState.player_turn, gameState.phase, gameState.started]);
 
     // Socket hook
     useEffect(() => {
@@ -175,15 +185,15 @@ export function PlayerMatch() {
 
     // is called locally by socket reciever
     const makePhaseChange = (parsed_message) => {
-        console.log("here1");
         console.log(parsed_message.msg_content.new_phase);
         if (parsed_message.msg_content.new_phase == 'l-move') {
             setGameState(prevState => ({...prevState, player_turn: (prevState.player_turn == "player_1" ? "player_2" : "player_1"), phase: 'l-move'}));
         } else if (parsed_message.msg_content.new_phase == 'coin-move') {
             setGameState(prevState => ({...prevState, phase: 'coin-move'}));
         } else if (parsed_message.msg_content.new_phase == 'legal-move') {
-            console.log("here");
             setGameState(prevState => ({...prevState, phase: 'legal-move'}));
+        } else if (parsed_message.msg_content.new_phase == 'game-end') {
+            setGameState(prevState => ({...prevState, phase: 'game-end'}));
         }
     }
     
@@ -243,7 +253,6 @@ export function PlayerMatch() {
     // does server calls. doesn't do 4 squares at once but consecutively sends 4 different squares
     const sendLMove = () => {
         if (!isValidLMove(boardState, selectedSquares, gameState.player_turn)) {
-            console.log("not a valid l-move");
             return;
         }
         lMoveChanges(boardState, selectedSquares, gameState.player_turn)
@@ -280,8 +289,15 @@ export function PlayerMatch() {
         <div className="wide flex flex-col gap-6 md:flex-row md:items-start">
         <div className="flex flex-1 flex-col gap-3">
             <h1>Player Match</h1>
-            {(!gameState.started) && <p className="text-slate-500">Waiting for another player to join...</p>}
-            {(gameState.started) && <>
+            {(!gameState.started && gameState.phase !== "game-end") && <p className="text-slate-500">Waiting for another player to join...</p>}
+            {(gameState.phase === "game-end") && <p>
+                <span className="font-semibold" style={{color: PLAYER_COLOURS[gameState.player_turn]}}>
+                    {gameState[gameState.player_turn]}
+                </span> has no legal moves, <span className="font-semibold" style={{color: PLAYER_COLOURS[otherPlayer]}}>
+                    {gameState[otherPlayer]}
+                </span> is the winner
+            </p>}
+            {(gameState.started && gameState.phase !== "game-end") && <>
                 <p>
                     <span className="font-semibold" style={{color: PLAYER_COLOURS[gameState.player_turn]}}>
                         {gameState[gameState.player_turn]}
@@ -298,7 +314,7 @@ export function PlayerMatch() {
                 onSquareClick={handleSquareClick} />
 
             {(isSpectator) && <p className="text-slate-500">You are spectating.</p>}
-            {(gameState.started && !isSpectator && !isMyTurn) && <p className="text-slate-500">Waiting for the other player...</p>}
+            {(gameState.started && gameState.phase !== "game-end" && !isSpectator && !isMyTurn) && <p className="text-slate-500">Waiting for the other player...</p>}
 
             {(isMyTurn && gameState.phase === "l-move") && <div className="flex gap-2">
                 <button // submit l-move button
