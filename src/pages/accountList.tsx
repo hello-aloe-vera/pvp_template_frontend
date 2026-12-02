@@ -1,8 +1,14 @@
 import React, { useEffect, useState } from "react"
 
+interface Account {
+    id: number;
+    username: string;
+    pass: string;
+}
+
 export function AccountList() {
 
-    const [accounts, setAccounts] = useState([]);
+    const [accounts, setAccounts] = useState<Account[]>([]);
     const controller = new AbortController()
 
     const fetchAllAccounts = async () => {

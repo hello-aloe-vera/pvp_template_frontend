@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import cookieParser from '../cookieParser.js'
+import cookieParser from '../cookieParser'
+
+interface Credentials {
+    username: string;
+    pass: string;
+}
 
 export function LogIn() {
 
     // {username: <str>, pass: <val>}
-    const [account, setAccount] = useState({ username: cookieParser(document.cookie).user, pass: cookieParser(document.cookie).pass });
+    const [account, setAccount] = useState<Credentials>({ username: cookieParser(document.cookie).user, pass: cookieParser(document.cookie).pass });
     const [state, setState] = useState("typing");
 
     const navigate = useNavigate();
@@ -19,16 +24,16 @@ export function LogIn() {
         });
     }, []);
 
-    const handleChange = (e) => {
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setAccount(prev => ({ ...prev, [e.target.name]: e.target.value }));
     }
 
-    const handleClick = async e => {
+    const handleClick = async (e: React.MouseEvent<HTMLButtonElement>) => {
         e.preventDefault();
         setState("submitting");
     }
 
-    const matchAccount = async (data) => {
+    const matchAccount = async (data: Credentials): Promise<boolean> => {
         let header = {
             "Content-Type": "application/json"
         };
@@ -39,12 +44,12 @@ export function LogIn() {
             signal: controller.signal
         })
             .then(response => response.json())
-            .then(res => {
-                if (res == []) {
+            .then((res: Credentials[]) => {
+                if (res.length === 0) {
                     setState("fail");
                     return false;
                 }
-                else if ((res[0].user === account.user) && (res[0].pass == account.pass)) {
+                else if ((res[0].username === account.username) && (res[0].pass == account.pass)) {
                     return true;
                 } else {
                     setState("fail");

@@ -2,21 +2,29 @@
 // everything here works on plain board/selection data so it has no socket or page dependencies.
 // the game logic only knows about pieces ("player-1", "player-2", "coin", "empty"); colours are a rendering concern
 
-export const INITIAL_BOARD = {
+// game state uses "player_1"/"player_2" for turns, the board uses "player-1"/"player-2" for pieces
+export type Player = 'player_1' | 'player_2';
+export type Piece = 'player-1' | 'player-2' | 'coin' | 'empty';
+export type Phase = 'l-move' | 'coin-move' | 'legal-move' | 'game-end';
+// a square name like "B3": column A-D, row 1-4
+export type Square = `${'A' | 'B' | 'C' | 'D'}${1 | 2 | 3 | 4}`;
+export type Board = Record<Square, Piece>;
+export type SquareChange = [Square, Piece];
+
+export const INITIAL_BOARD: Board = {
     A1: 'coin',     A2: 'empty',    A3: 'empty',    A4: 'empty',
     B1: 'player-1', B2: 'player-2', B3: 'player-2', B4: 'player-2',
     C1: 'player-1', C2: 'player-1', C3: 'player-1', C4: 'player-2',
     D1: 'empty',    D2: 'empty',    D3: 'empty',    D4: 'coin'
 };
 
-// game state uses "player_1"/"player_2" for turns, the board uses "player-1"/"player-2" for pieces
-const PLAYER_PIECES = {player_1: 'player-1', player_2: 'player-2'};
+const PLAYER_PIECES: Record<Player, Piece> = {player_1: 'player-1', player_2: 'player-2'};
 
 // squares in render order: row by row, columns A-D
-const SQUARES = ['1', '2', '3', '4'].flatMap(row => ['A', 'B', 'C', 'D'].map(col => col + row));
+const SQUARES = (['1', '2', '3', '4'] as const).flatMap(row => (['A', 'B', 'C', 'D'] as const).map(col => `${col}${row}` as Square));
 
 // l-move: player can pick empty squares or their own L; coin-move: coins or empty squares
-export function canSelect(board, square, phase, player) {
+export function canSelect(board: Board, square: Square, phase: Phase, player: Player): boolean {
     const piece = board[square];
     if (phase === "l-move") return piece === 'empty' || piece === PLAYER_PIECES[player];
     if (phase === "coin-move") return piece === 'empty' || piece === 'coin';
@@ -26,7 +34,7 @@ export function canSelect(board, square, phase, player) {
 // selection after clicking a square: clicking a selected square deselects it.
 // in coin-move at most one coin and one destination (empty) can be selected,
 // so selecting a new square replaces the selected square holding the same piece
-export function toggleSelection(board, selected, square, phase) {
+export function toggleSelection(board: Board, selected: Square[], square: Square, phase: Phase): Square[] {
     if (selected.includes(square)) return selected.filter(s => s !== square);
     if (phase === "coin-move") {
         return [...selected.filter(s => board[s] !== board[square]), square];
@@ -36,7 +44,7 @@ export function toggleSelection(board, selected, square, phase) {
 
 // checks whether an l-move is valid.
 // is allowed to assume that only legal squares were selected (empty or the player's own)
-export function isValidLMove(board, selected, player) {
+export function isValidLMove(board: Board, selected: Square[], player: Player): boolean {
     if (selected.length !== 4) return false;
 
     // squares as column/row indices, e.g. "B3" -> x = 1, y = 2
@@ -67,9 +75,9 @@ export function isValidLMove(board, selected, player) {
 
 // whether the player has any l-move available. coin moves are optional, so only the L matters.
 // tries every set of 4 squares the player could select (at most 210) and checks it with isValidLMove
-export function legalMovePossible(board, player) {
+export function legalMovePossible(board: Board, player: Player): boolean {
     const candidates = SQUARES.filter(square => canSelect(board, square, "l-move", player));
-    const pick = (start, chosen) => {
+    const pick = (start: number, chosen: Square[]): boolean => {
         if (chosen.length === 4) return isValidLMove(board, chosen, player);
         for (let i = start; i < candidates.length; i++) {
             if (pick(i + 1, [...chosen, candidates[i]])) return true;
@@ -80,7 +88,7 @@ export function legalMovePossible(board, player) {
 }
 
 // exactly one coin and one empty square
-export function isValidCoinMove(board, selected) {
+export function isValidCoinMove(board: Board, selected: Square[]): boolean {
     if (selected.length !== 2) return false;
     const pieces = selected.map(square => board[square]);
     return pieces.includes('coin') && pieces.includes('empty');
@@ -88,31 +96,42 @@ export function isValidCoinMove(board, selected) {
 
 // [square, piece] changes for an l-move: old L is emptied first, then the new L is placed,
 // so squares in both end up as the player's piece
-export function lMoveChanges(board, selected, player) {
+export function lMoveChanges(board: Board, selected: Square[], player: Player): SquareChange[] {
     const piece = PLAYER_PIECES[player];
-    const oldL = Object.keys(board).filter(square => board[square] === piece);
-    return [...oldL.map(square => [square, 'empty']), ...selected.map(square => [square, piece])];
+    const oldL = (Object.keys(board) as Square[]).filter(square => board[square] === piece);
+    return [
+        ...oldL.map((square): SquareChange => [square, 'empty']),
+        ...selected.map((square): SquareChange => [square, piece])
+    ];
 }
 
 // [square, piece] changes for a coin move: the coin's square is emptied, the empty square gets the coin
-export function coinMoveChanges(board, selected) {
-    return selected.map(square => [square, (board[square] === 'empty') ? 'coin' : 'empty']);
+export function coinMoveChanges(board: Board, selected: Square[]): SquareChange[] {
+    return selected.map((square): SquareChange => [square, (board[square] === 'empty') ? 'coin' : 'empty']);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 //                                    RENDERING (the only place pieces become colours)
 // ---------------------------------------------------------------------------------------------------------------------
 
-const PIECE_COLOURS = {'player-1': 'red', 'player-2': 'blue', coin: 'black', empty: 'grey'};
-const SELECTED_COLOURS = {player_1: '#FFB6C1', player_2: '#89CFF0'};   // light pink, baby blue
+const PIECE_COLOURS: Record<Piece, string> = {'player-1': 'red', 'player-2': 'blue', coin: 'black', empty: 'grey'};
+const SELECTED_COLOURS: Record<Player, string> = {player_1: '#FFB6C1', player_2: '#89CFF0'};   // light pink, baby blue
 const COIN_SELECTED_COLOUR = '#D3D3D3';                                  // light grey
 
 // players' piece colours, also used by the page for names in chat and the turn indicator
-export const PLAYER_COLOURS = {player_1: PIECE_COLOURS['player-1'], player_2: PIECE_COLOURS['player-2']};
+export const PLAYER_COLOURS: Record<Player, string> = {player_1: PIECE_COLOURS['player-1'], player_2: PIECE_COLOURS['player-2']};
+
+interface GameBoardProps {
+    board: Board;
+    selected: Square[];
+    phase: Phase;
+    playerTurn: Player;
+    onSquareClick: (square: Square) => void;
+}
 
 // selected squares are shown in the selecting player's highlight colour, or light grey when selecting coins
-export function GameBoard({ board, selected, phase, playerTurn, onSquareClick }) {
-    const squareColour = (square) => !selected.includes(square)
+export function GameBoard({ board, selected, phase, playerTurn, onSquareClick }: GameBoardProps) {
+    const squareColour = (square: Square) => !selected.includes(square)
         ? PIECE_COLOURS[board[square]]
         : (phase === "coin-move") ? COIN_SELECTED_COLOUR : SELECTED_COLOURS[playerTurn];
 

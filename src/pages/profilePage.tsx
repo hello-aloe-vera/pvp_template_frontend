@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import cookieParser from '../cookieParser.js'
+import cookieParser from '../cookieParser'
 
 export function ProfilePage() {
 

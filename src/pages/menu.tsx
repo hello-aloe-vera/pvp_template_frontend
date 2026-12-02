@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import cookieParser from '../cookieParser.js'
+import cookieParser from '../cookieParser'
 
 export function Menu() {
 

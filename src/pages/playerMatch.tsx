@@ -1,38 +1,70 @@
 import { useNavigate } from "react-router-dom"
 import { useState, useEffect, useRef } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
 import cookieParser from '../cookieParser'
 import { GameBoard, INITIAL_BOARD, PLAYER_COLOURS, canSelect, toggleSelection, isValidLMove, isValidCoinMove, lMoveChanges, coinMoveChanges, legalMovePossible } from '../models/gameBoard'
+import type { Board, Phase, Piece, Player, Square } from '../models/gameBoard'
+
+interface GameState {
+    player_1: string;
+    player_2: string;
+    player_turn: Player;
+    phase: Phase;
+    started: boolean;
+    no_turns: number;
+}
+
+type ChatEntry =
+    | { log: true; sender: string; squares: Square[] }
+    | { log?: false; sender: string; text: string; whisper?: boolean };
+
+type MoveType = 'l-move' | 'coin-move';
+
+// messages the socket server sends to this page
+type ServerMessage =
+    | { msg_type: 'phase-change'; msg_content: { new_phase: Phase } }
+    | { msg_type: 'players'; msg_content: { player_1: string; player_2: string; you: Player | 'spectator' } }
+    | { msg_type: 'game-start'; msg_content: { first: Player } }
+    | { msg_type: 'game-sync'; msg_content: { player_turn: Player; phase: Phase; board_changes: Partial<Board> } }
+    | { msg_type: 'game-waiting' }
+    | { msg_type: 'chat'; sender: string; msg_content: string }
+    | { msg_type: 'game-log'; sender: string; msg_content: { squares: Square[] } }
+    | { msg_type: MoveType; msg_content: { square: Square; piece: Piece } };
+
+type PhaseChangeMessage = Extract<ServerMessage, { msg_type: 'phase-change' }>;
+type ChatMessage = Extract<ServerMessage, { msg_type: 'chat' }>;
+type MoveMessage = Extract<ServerMessage, { msg_type: MoveType }>;
 
 export function PlayerMatch() {
-    const connection = useRef(null);                    // socket
+    const connection = useRef<WebSocket | null>(null);  // socket
     const navigate = useNavigate();                     // send them back to log-in
-    const [chatHistory, setChatHistory] = useState([]); // [{sender, text, whisper}] received from the server, plus local whispers
+    const [chatHistory, setChatHistory] = useState<ChatEntry[]>([]); // [{sender, text, whisper}] received from the server, plus local whispers
     const [localMsg, setLocalMsg] = useState("");       // msg being typed
-    const chatEnd = useRef(null);                       // for scrolling to newest msg
+    const chatEnd = useRef<HTMLDivElement>(null);       // for scrolling to newest msg
     // phases (state diagram waow):
     //
     // l-move -> coin-move -> legal-moves -> l-move   (other players turn)
     //                            |
     //        (no legal moves)    V
     //                         game-end
-    const [gameState, setGameState] = useState({
+    const [gameState, setGameState] = useState<GameState>({
         player_1: "",
         player_2: "",
         player_turn: "player_1",
         phase: "l-move",
         started: false,
-        no_turns: 0 
+        no_turns: 0
     })
-    const [boardState, setBoardState] = useState(INITIAL_BOARD);
-    const [selectedSquares, setSelectedSquares] = useState([]);
+    const [boardState, setBoardState] = useState<Board>(INITIAL_BOARD);
+    const [selectedSquares, setSelectedSquares] = useState<Square[]>([]);
 
     let user = cookieParser(document.cookie).user;
 
     // which slot this session holds, assigned by the server
-    const [myPlayer, setMyPlayer] = useState("spectator");
+    const [myPlayer, setMyPlayer] = useState<Player | "spectator">("spectator");
     const isMyTurn = gameState.started && gameState.player_turn === myPlayer;
     const isSpectator = myPlayer === "spectator";
-    const otherPlayer = (gameState.player_turn === "player_1") ? "player_2" : "player_1";
+    const otherPlayer: Player = (gameState.player_turn === "player_1") ? "player_2" : "player_1";
 
     // ---------------------------------------------------------------------------------------------------------------------
     //                                                    HOOKS
@@ -85,7 +117,7 @@ export function PlayerMatch() {
         //     game-end: game has ended, do appropriate teardown and point reward
         socket.addEventListener("message", (message) => {
 
-            let parsed_message = JSON.parse(message.data);
+            const parsed_message: ServerMessage = JSON.parse(message.data);
 
             if (parsed_message.msg_type == "phase-change") {
                 makePhaseChange(parsed_message);
@@ -99,10 +131,7 @@ export function PlayerMatch() {
             } else if (parsed_message.msg_type == "game-sync") {
                 // joined mid-game: apply the moves made so far to the starting board
                 const { player_turn, phase, board_changes } = parsed_message.msg_content;
-                const board = {...INITIAL_BOARD};
-                for (const square in board_changes) {
-                    board[square] = board_changes[square];
-                }
+                const board: Board = {...INITIAL_BOARD, ...board_changes};
                 setBoardState(board);
                 setGameState(prevState => ({...prevState, started: true, player_turn, phase}));
             } else if (parsed_message.msg_type == "game-waiting") {
@@ -116,14 +145,14 @@ export function PlayerMatch() {
             } else if (parsed_message.msg_type == "coin-move") {
                 makeMove(parsed_message);
             } else {
-                console.log("["+user+"]: tried to make action type: "+parsed_message.msg_type);
+                console.log("["+user+"]: tried to make action type: "+(parsed_message as { msg_type: string }).msg_type);
             }
         });
 
         connection.current = socket;
 
         // handler for page exit, close socket
-        return () => (connection.current).close();
+        return () => socket.close();
 
     }, [connection])
 
@@ -132,18 +161,18 @@ export function PlayerMatch() {
     // ---------------------------------------------------------------------------------------------------------------------
 
     // for dynamically updating local text
-    const handleChange = (e) =>  {
+    const handleChange = (e: ChangeEvent<HTMLInputElement>) =>  {
         setLocalMsg(e.target.value);
     };
 
     // called by socket reciever here
-    const printMsg = (parsed_message) => {
+    const printMsg = (parsed_message: ChatMessage) => {
         console.log("["+user+"]: recieved message: "+parsed_message.msg_content);
         setChatHistory(prevHistory => [...prevHistory, {sender: parsed_message.sender, text: parsed_message.msg_content}]);
     }
 
     // send data to socket server
-    const sendMessage = (e) => {
+    const sendMessage = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         if (localMsg.trim() === "") return;
         // whispers ("/w msg") are only visible to the sender, so they never reach the server
@@ -160,19 +189,19 @@ export function PlayerMatch() {
             msg_content: localMsg
         };
         console.log("["+user+"] sending message: "+localMsg);
-        connection.current.send(JSON.stringify(message));
+        connection.current?.send(JSON.stringify(message));
         setLocalMsg("");
     };
 
     // players' names are shown in their piece colour, spectators in green
-    const senderColour = (sender) => {
+    const senderColour = (sender: string) => {
         if (sender === gameState.player_1) return PLAYER_COLOURS.player_1;
         if (sender === gameState.player_2) return PLAYER_COLOURS.player_2;
         return 'green';
     }
 
     // spectator messages are shown in italics
-    const isSpectatorSender = (sender) => sender !== gameState.player_1 && sender !== gameState.player_2;
+    const isSpectatorSender = (sender: string) => sender !== gameState.player_1 && sender !== gameState.player_2;
 
     // keep the newest message in view
     useEffect(() => {
@@ -184,7 +213,7 @@ export function PlayerMatch() {
     // ---------------------------------------------------------------------------------------------------------------------
 
     // is called locally by socket reciever
-    const makePhaseChange = (parsed_message) => {
+    const makePhaseChange = (parsed_message: PhaseChangeMessage) => {
         console.log(parsed_message.msg_content.new_phase);
         if (parsed_message.msg_content.new_phase == 'l-move') {
             setGameState(prevState => ({...prevState, player_turn: (prevState.player_turn == "player_1" ? "player_2" : "player_1"), phase: 'l-move'}));
@@ -198,7 +227,7 @@ export function PlayerMatch() {
     }
     
     // sends data to socket server
-    const sendPhaseChange = (newPhase) => {
+    const sendPhaseChange = (newPhase: Phase) => {
         let message = {
             msg_type: "phase-change",
             msg_content: {
@@ -206,7 +235,7 @@ export function PlayerMatch() {
             }
         };
         console.log("["+user+"] is initating a phase change");
-        connection.current.send(JSON.stringify(message));
+        connection.current?.send(JSON.stringify(message));
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
@@ -214,7 +243,7 @@ export function PlayerMatch() {
     // ---------------------------------------------------------------------------------------------------------------------
 
     // only squares that are legal for the current phase can be selected
-    const handleSquareClick = (square) => {
+    const handleSquareClick = (square: Square) => {
         if (!isMyTurn || !canSelect(boardState, square, gameState.phase, gameState.player_turn)) return;
         setSelectedSquares(prev => toggleSelection(boardState, prev, square, gameState.phase));
     }
@@ -226,7 +255,7 @@ export function PlayerMatch() {
     // called by socket reciever here
     // only alters one square, to be called in succession by main handler
     // assumes whatever alteration it makes is legal
-    const makeMove = (parsed_message) => {
+    const makeMove = (parsed_message: MoveMessage) => {
         setBoardState(prevBoardState => ({
             ...prevBoardState, [parsed_message.msg_content.square]: parsed_message.msg_content.piece
         }));
@@ -234,7 +263,7 @@ export function PlayerMatch() {
     }
 
     // send data for single square to server for it to be updated on both peoples board
-    const updateSquare = (type, name, piece) => {
+    const updateSquare = (type: MoveType, name: Square, piece: Piece) => {
         let message = {
             msg_type: type,
             msg_content: {
@@ -243,7 +272,7 @@ export function PlayerMatch() {
             }
         };
         console.log("["+user+"] making l-move");
-        connection.current.send(JSON.stringify(message));
+        connection.current?.send(JSON.stringify(message));
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
@@ -258,7 +287,7 @@ export function PlayerMatch() {
         lMoveChanges(boardState, selectedSquares, gameState.player_turn)
             .forEach(([square, piece]) => updateSquare('l-move', square, piece));
         // game log: the new L's squares, in board order
-        connection.current.send(JSON.stringify({
+        connection.current?.send(JSON.stringify({
             msg_type: "game-log",
             msg_content: { squares: [...selectedSquares].sort() }
         }));

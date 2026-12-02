@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+interface NewAccount {
+    username: string;
+    pass: string;
+    wins: number;
+    losses: number;
+}
+
 export function SignUp() {
 
     const [account, setAccount] = useState({username:"", pass:""});
@@ -10,15 +17,15 @@ export function SignUp() {
 
     const navigate = useNavigate()
 
-    const handleChange = (e) => {
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setAccount(prev=>({...prev, [e.target.name]: e.target.value}))
     }
-    const handleClick = async e => {
+    const handleClick = async (e: React.MouseEvent<HTMLButtonElement>) => {
         e.preventDefault()
         setState("submitting")
     }
 
-    const checkUnique = async (data) => {
+    const checkUnique = async (data: NewAccount): Promise<boolean> => {
         // uses find-account GET request to determine uniqueness of chosen username
         let header = {
             "Content-Type": "application/json",
@@ -33,7 +40,7 @@ export function SignUp() {
             if (!response.ok) throw new Error(response.statusText)
             return response.json()
         })
-        .then((res) => {
+        .then((res: unknown[]) => {
             if (res.length != 0) {
                 setState("taken")
                 return false
@@ -47,7 +54,7 @@ export function SignUp() {
         return unique
     }
 
-    const addAccount = async (data) => {
+    const addAccount = async (data: NewAccount) => {
         // adds account to database
         let header = {
             "Content-Type": "application/json",
